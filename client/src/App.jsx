@@ -11,8 +11,20 @@ const EXAMPLES = [
     url: "octocat/Hello-World\ntorvalds/linux",
   },
   { label: "One repo", url: "https://github.com/octocat/Hello-World" },
-  { label: "Profile", url: "https://github.com/octocat" },
+  { label: "GitHub", url: "https://github.com/octocat" },
+  { label: "X", url: "https://x.com/github" },
+  { label: "Facebook", url: "https://www.facebook.com/github" },
 ];
+
+function lineLooksSocial(line) {
+  return /(?:^|\/\/|\.)(?:(?:twitter|x)\.com|facebook\.com|fb\.com)\//i.test(line);
+}
+
+function profileHref(repository) {
+  if (!repository) return "#";
+  if (/^https?:\/\//i.test(repository)) return repository;
+  return `https://github.com/${repository}`;
+}
 
 function formatCountdown(resetAt, now) {
   if (!resetAt) return null;
@@ -168,7 +180,9 @@ const STAGE_LABELS = {
 
 export default function App() {
   const [url, setUrl] = useState("https://github.com/octocat/Hello-World");
-  const lineCount = url.split(/\n/).filter((l) => l.trim()).length;
+  const lines = url.split(/\n/).map((line) => line.trim()).filter(Boolean);
+  const lineCount = lines.length;
+  const onlySocial = lineCount > 0 && lines.every(lineLooksSocial);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
@@ -178,6 +192,7 @@ export default function App() {
   const [now, setNow] = useState(() => Date.now());
 
   const quotaExhausted = quota?.remaining === 0;
+  const submitBlocked = loading || (quotaExhausted && !onlySocial);
 
   async function refreshQuota() {
     try {
@@ -317,11 +332,17 @@ export default function App() {
     if (isContributorsFinal && displayResult) {
       return [
         {
-          label: "Repositories",
-          value: displayResult.multiRepo ?
+          label: displayResult.social ? "Profiles" : "Repositories",
+          value: displayResult.social ?
+            displayResult.profiles?.length
+          : displayResult.multiRepo ?
             displayResult.repositories?.length
           : 1,
-          hint: displayResult.multiRepo ? "in batch" : displayResult.repository,
+          hint: displayResult.social ?
+            "public pages"
+          : displayResult.multiRepo ?
+            "in batch"
+          : displayResult.repository,
         },
         { label: "Contributors", value: displayResult.contributorCount, hint: "deduped" },
         {
@@ -336,7 +357,13 @@ export default function App() {
       return [
         { label: "Contacts", value: displayResult.contactCount, hint: "all types" },
         { label: "Types", value: displayResult.contactTypesFound, hint: "unique" },
-        { label: "Repos scanned", value: displayResult.reposScanned ?? 0, hint: "public" },
+        displayResult.platform ?
+          {
+            label: "Source",
+            value: displayResult.platform === "twitter" ? "X" : "Facebook",
+            hint: "public page",
+          }
+        : { label: "Repos scanned", value: displayResult.reposScanned ?? 0, hint: "public" },
         { label: "Emails", value: emailCount, hint: "deduped in copy" },
       ];
     }
@@ -367,7 +394,7 @@ export default function App() {
           </span>
           <span className="brand-text">
             GitHub Contact Finder
-            <small>Public OSINT for repos &amp; contributors</small>
+            <small>Public contacts from GitHub, X, and Facebook</small>
           </span>
         </div>
         <div className="topbar-meta">
@@ -381,15 +408,17 @@ export default function App() {
 
       <main className="main">
         <section className="panel hero-panel">
-          <h1>Find every public contact on GitHub</h1>
+          <h1>Find public contacts from GitHub, X, or Facebook</h1>
           <p className="hero-copy">
-            Enter <strong>one repo per line</strong> to scan contributors across multiple
-            repositories (merged, deduplicated). A single profile URL still works for one owner.
+            Enter <strong>one URL per line</strong>. A GitHub repo scans contributors. A GitHub,
+            X, or Facebook profile scans that public account for a bio, website, and published
+            contact links.
           </p>
 
           <form className="search-form" onSubmit={handleSubmit}>
             <label htmlFor="github-url" className="field-label">
-              GitHub URLs {lineCount > 1 && <span className="line-count">{lineCount} repos</span>}
+              Profile or repo URLs{" "}
+              {lineCount > 1 && <span className="line-count">{lineCount} links</span>}
             </label>
             <div className="search-stack">
               <textarea
@@ -398,20 +427,20 @@ export default function App() {
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder={
-                  "https://github.com/owner/repo\nowner/other-repo\ngit@github.com:org/project.git"
+                  "https://github.com/owner/repo\nhttps://x.com/username\nhttps://www.facebook.com/username"
                 }
                 required
                 autoComplete="off"
-                disabled={loading || quotaExhausted}
+                disabled={submitBlocked}
                 rows={Math.min(8, Math.max(3, lineCount))}
               />
-              <button type="submit" className="btn-primary btn-block" disabled={loading || quotaExhausted}>
+              <button type="submit" className="btn-primary btn-block" disabled={submitBlocked}>
                 {loading ? (
                   <span className="btn-loading">
                     <span className="spinner" /> Running
                   </span>
                 ) : lineCount > 1 ? (
-                  `Scan ${lineCount} repos`
+                  `Scan ${lineCount} links`
                 ) : (
                   "Scan"
                 )}
@@ -475,16 +504,38 @@ export default function App() {
               <div className="panel-head">
                 <div>
                   <h2>Results</h2>
-                  {isContributorsFinal && !displayResult.multiRepo && (
+                  {isContributorsFinal && displayResult.social && (
+                    <ul className="repo-list">
+                      {(displayResult.profiles ?? []).map((profile) => (
+                        <li key={profile.url}>
+                          <a href={profile.url} target="_blank" rel="noreferrer">
+                            {profile.label}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {isContributorsFinal && !displayResult.multiRepo && !displayResult.social && (
                     <p className="result-target">
                       <a
-                        href={`https://github.com/${displayResult.repository}`}
+                        href={profileHref(displayResult.repository)}
                         target="_blank"
                         rel="noreferrer"
                       >
                         {displayResult.repository}
                       </a>
-                    </p>
+                      </p>
+                    )}
+                  {displayResult?.socialProfiles?.length > 0 && (
+                    <ul className="repo-list">
+                      {displayResult.socialProfiles.map((profile) => (
+                        <li key={profile.url}>
+                          <a href={profile.url} target="_blank" rel="noreferrer">
+                            {profile.label}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                   {isContributorsFinal && displayResult.multiRepo && (
                     <ul className="repo-list">
@@ -507,6 +558,8 @@ export default function App() {
                         @{displayResult.owner}
                       </a>
                       {displayResult.name && ` · ${displayResult.name}`}
+                      {displayResult.platform === "twitter" && " · X"}
+                      {displayResult.platform === "facebook" && " · Facebook"}
                     </p>
                   )}
                 </div>

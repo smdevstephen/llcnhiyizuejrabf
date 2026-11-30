@@ -19,6 +19,15 @@ If the URL includes `owner/repo` (also `owner/repo` shorthand or `git@github.com
 
 Profile-only URLs still scan a single owner.
 
+### X and Facebook profile URLs
+
+A public profile URL is accepted on its own or in the same list as GitHub URLs:
+
+- `https://x.com/username` or `https://twitter.com/username`
+- `https://www.facebook.com/username` or `https://www.facebook.com/profile.php?id=123`
+
+The scan reads only what that page shows without signing in: name, bio, website, and contact links published on the profile. It does not log in, and it skips accounts that are missing or hidden behind a login wall. GitHub rate limits do not apply to these lookups.
+
 ### Multiple repositories
 
 Send several repo URLs (UI: one per line; API: `url` with newlines or `{ "urls": ["owner/a", ...] }`). Each repo is contributor-scanned; results are **merged** with a **Repository** column (default cap **10**, `SCAN_MAX_BATCH_REPOS`).
