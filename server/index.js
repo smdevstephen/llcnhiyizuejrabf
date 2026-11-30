@@ -6,8 +6,9 @@ import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express from "express";
 import { runLookups } from "./lookup.js";
-import { fetchGithubQuota, parseGithubUrlList, rateLimitErrorMessage } from "./github.js";
+import { fetchGithubQuota, rateLimitErrorMessage } from "./github.js";
 import { createSseResponder, noopProgress } from "./progress.js";
+import { describeTarget, isSocialTarget, parseLookupList } from "./social.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: join(__dirname, ".env") });
@@ -57,11 +58,12 @@ function readUrlInput(body) {
 }
 
 async function handleLookup(input, res, stream = false) {
-  const { parsed, parseErrors } = parseGithubUrlList(input);
+  const { parsed, parseErrors } = parseLookupList(input);
 
   if (!parsed.length) {
     const msg =
-      parseErrors[0]?.error ?? "No valid GitHub URLs. Use one repo per line (owner/repo).";
+      parseErrors[0]?.error ??
+      "No valid URLs. Use a GitHub repo or profile, an X/Twitter profile, or a Facebook profile.";
     if (stream) {
       return { error: msg, status: 400 };
     }
@@ -86,7 +88,7 @@ async function handleLookup(input, res, stream = false) {
   const payload = {
     ...result,
     parseErrors: parseErrors.length ? parseErrors : null,
-    parsedUrls: parsed.map((p) => (p.repo ? `${p.owner}/${p.repo}` : p.owner)),
+    parsedUrls: parsed.map((p) => describeTarget(p)),
   };
 
   if (stream) return { result: payload };
@@ -99,9 +101,12 @@ app.post("/api/lookup", async (req, res) => {
   if (!input) {
     return res.status(400).json({ error: "Missing url or urls in request body" });
   }
-  const blocked = await blockedByRateLimit();
-  if (blocked) {
-    return res.status(blocked.status).json(blocked);
+  const { parsed } = parseLookupList(input);
+  if (parsed.some((item) => !isSocialTarget(item))) {
+    const blocked = await blockedByRateLimit();
+    if (blocked) {
+      return res.status(blocked.status).json(blocked);
+    }
   }
   await handleLookup(input, res, false);
 });
@@ -112,15 +117,19 @@ app.post("/api/lookup/stream", async (req, res) => {
     return res.status(400).json({ error: "Missing url or urls in request body" });
   }
 
-  const { parsed, parseErrors } = parseGithubUrlList(input);
+  const { parsed, parseErrors } = parseLookupList(input);
   if (!parsed.length) {
     return res.status(400).json({
-      error: parseErrors[0]?.error ?? "No valid GitHub URLs",
+      error:
+        parseErrors[0]?.error ??
+        "No valid URLs. Use a GitHub repo or profile, an X/Twitter profile, or a Facebook profile.",
       parseErrors,
     });
   }
 
-  const blocked = await blockedByRateLimit();
+  const blocked = parsed.some((item) => !isSocialTarget(item))
+    ? await blockedByRateLimit()
+    : null;
   const emit = createSseResponder(res);
   if (blocked) {
     emit({ event: "error", ...blocked });
@@ -150,7 +159,7 @@ app.post("/api/lookup/stream", async (req, res) => {
       result: {
         ...result,
         parseErrors: parseErrors.length ? parseErrors : null,
-        parsedUrls: parsed.map((p) => (p.repo ? `${p.owner}/${p.repo}` : p.owner)),
+        parsedUrls: parsed.map((p) => describeTarget(p)),
       },
     });
     res.end();
