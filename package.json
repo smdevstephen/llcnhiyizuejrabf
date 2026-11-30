@@ -1,0 +1,19 @@
+{
+  "name": "github-email-bot",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "dev": "concurrently \"npm run dev --workspace server\" \"npm run dev --workspace client\"",
+    "install:all": "npm install",
+    "build": "npm run build --workspace client",
+    "start": "node server/index.js"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "railway": "^3.19.1"
+  }
+}
